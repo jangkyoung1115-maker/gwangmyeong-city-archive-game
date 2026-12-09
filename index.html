@@ -371,7 +371,7 @@
 <script type="text/javascript" src="//dapi.kakao.com/v2/maps/sdk.js?appkey=Bd83a6ca29e1fbf4fa5da49d88125054&libraries=services"></script>
 
 <script>
-    const ADMIN_DELETE_PASSCODE = "0982";
+    const ADMIN_PASSCODE = "0982";
 
     const firebaseConfig = {
         apiKey: "AIzaSyBT3XitKnS9ALq19w_gnse0U9VDSaVw9WM",
@@ -690,6 +690,7 @@
                     </button>
                     <div class="card-actions">
                         <button class="act-btn" onclick="openRoadviewAt(${item.lat}, ${item.lng})"><i class="fa-solid fa-street-view"></i> 거리뷰</button>
+                        <button class="act-btn" onclick="editRecord('${item.id}')"><i class="fa-solid fa-pen"></i> 수정</button>
                         <button class="act-btn del" onclick="deleteRecord('${item.id}')"><i class="fa-solid fa-trash"></i> 삭제</button>
                     </div>
                 </div>
@@ -830,6 +831,60 @@
             });
     }
 
+    function canModifyRecord(target, pw) {
+        if (pw === ADMIN_PASSCODE) return true;
+        return Boolean(target && target.password && target.password === pw);
+    }
+
+    function editRecord(id) {
+        const target = userStrataStore.find(x => x.id === id);
+        if (!target) return;
+
+        const pw = prompt("수정을 위한 비밀번호를 입력해주세요:");
+        if (!pw) return;
+
+        if (!canModifyRecord(target, pw)) {
+            alert("비밀번호가 일치하지 않습니다.");
+            return;
+        }
+
+        const title = prompt("기록 제목을 입력하세요:", target.title || "");
+        if (title === null) return;
+        if (!title.trim()) {
+            alert("기록 제목을 입력해주세요.");
+            return;
+        }
+
+        const year = prompt("추정 연도를 입력하세요 (예: 1985):", target.year || "2026");
+        if (year === null) return;
+
+        const dong = prompt("지역을 입력하세요 (철산동, 하안동, 소하동, 광명동, 일직동, 학온동, 옥길동):", target.dong || "철산동");
+        if (dong === null) return;
+
+        const author = prompt("작성자 이름을 입력하세요:", target.author || "도시기록가");
+        if (author === null) return;
+
+        const desc = prompt("설명 및 기억을 입력하세요:", target.desc || "");
+        if (desc === null) return;
+
+        showLoading("수정 내용을 저장 중...");
+        db.collection("strata_records").doc(id).update({
+            title: title.trim(),
+            year: (year.trim() || "2026"),
+            dong: (dong.trim() || target.dong || "철산동"),
+            author: (author.trim() || "도시기록가"),
+            desc: desc.trim()
+        })
+            .then(() => {
+                hideLoading();
+                alert("기록이 수정되었습니다.");
+            })
+            .catch(err => {
+                hideLoading();
+                alert("수정 실패: " + err.message);
+            });
+    }
+
     function pressLike(id) {
         const docRef = db.collection("strata_records").doc(id);
         db.runTransaction(transaction => {
@@ -878,8 +933,7 @@
         const target = userStrataStore.find(x => x.id === id);
         if (!target) return;
 
-        const isAdminDelete = (pw === ADMIN_DELETE_PASSCODE);
-        if (!isAdminDelete && target.password && target.password !== pw) {
+        if (!canModifyRecord(target, pw)) {
             alert("비밀번호가 일치하지 않습니다.");
             return;
         }
