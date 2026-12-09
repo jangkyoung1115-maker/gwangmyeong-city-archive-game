@@ -15,7 +15,7 @@
     <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
 
     <style>
-- { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', sans-serif; }
         html, body { width: 100%; height: 100%; background-color: #0f1115; color: #f3f4f6; overflow: hidden; }
 
         /* 인트로 오버레이 스크린 */
@@ -31,7 +31,6 @@
             box-shadow: 0 16px 50px rgba(0,0,0,0.85); backdrop-filter: blur(12px);
             position: relative; min-height: 300px; display: flex; flex-direction: column; justify-content: space-between;
         }
-        
         .intro-skip-btn {
             position: absolute; top: 16px; right: 20px; background: none; border: none;
             color: #9ca3af; font-size: 0.75rem; font-weight: 700; cursor: pointer;
@@ -131,8 +130,8 @@
             padding: 4px 0;
         }
         input[type=range].vertical-range {
-            writing-mode: bt-lr; 
-            -webkit-appearance: slider-vertical; 
+            writing-mode: bt-lr;
+            -webkit-appearance: slider-vertical;
             width: 14px; height: 100%; max-height: 220px;
             accent-color: #f59e0b; cursor: pointer; background: transparent;
         }
@@ -151,7 +150,7 @@
             -webkit-overflow-scrolling: touch; scrollbar-width: none; flex-shrink: 0;
         }
         .category-filter::-webkit-scrollbar { display: none; }
-        
+
         .cat-btn {
             background: #1c212b; border: 1px solid #374151; color: #d1d5db;
             padding: 4px 10px; border-radius: 14px; font-size: 0.72rem; font-weight: 700;
@@ -183,7 +182,7 @@
 
         .strata-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
         .strata-year { font-size: 0.82rem; font-weight: 800; color: #60a5fa; display: flex; align-items: center; gap: 4px; }
-        
+
         .dong-tag {
             font-size: 0.65rem; padding: 2px 6px; border-radius: 6px; font-weight: 700;
             background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);
@@ -332,7 +331,7 @@
     <div id="view-section">
         <div id="map"></div>
         <div id="roadview"></div>
-        
+
         <button id="roadview-close-btn" onclick="closeRoadviewMode()" title="지도로 돌아가기">
             &times;
         </button>
@@ -376,7 +375,7 @@
     </div>
 </div>
 
-<!-- 사진 등록 모달 -->
+<!-- 사진 등록/수정 모달 -->
 <div id="upload-modal">
     <div class="upload-modal-content">
         <h3 id="modal-heading-text">✨ 새로운 시간 기록 등록</h3>
@@ -408,7 +407,7 @@
             <input type="text" id="input-author" placeholder="도시기록가">
         </div>
         <div class="modal-input-group">
-            <label id="password-label">비밀번호 (수정/삭제용 4자리)</label>
+            <label id="password-label">비밀번호 (삭제용 4자리)</label>
             <input type="password" id="input-password" maxlength="4" placeholder="1234">
         </div>
         <div class="modal-input-group">
@@ -465,12 +464,12 @@
     let currentLatLng = null;
 
     let userStrataStore = [];
-    
+
     // 다중 업로드 및 수동 위치 지정 제어 변수
     let uploadQueue = [];
     let currentUploadIndex = 0;
     let isManualLocationSelecting = false;
-    let editingRecordId = null; // 수정 중인 기록 ID
+    let editingRecordId = null;
 
     let currentIntroScene = 1;
     const totalIntroScenes = 3;
@@ -661,4 +660,479 @@
             const marker = new kakao.maps.Marker({ position: markerPos, map: map });
 
             kakao.maps.event.addListener(marker, 'click', () => {
-                if (activeInfoWindow) 
+                if (activeInfoWindow) activeInfoWindow.close();
+
+                const contentHTML = `
+                    <div class="info-card">
+                        <img src="${item.imgUrl}" alt="기록 이미지">
+                        <div class="info-title">${item.title}</div>
+                        <div class="info-date">${item.year}년 · ${item.dong}</div>
+                        <button class="info-card-btn" onclick="openRoadviewAt(${item.lat}, ${item.lng})">
+                            <i class="fa-solid fa-street-view"></i> 거리뷰 보기
+                        </button>
+                    </div>
+                `;
+                const infoWindow = new kakao.maps.InfoWindow({
+                    content: contentHTML,
+                    removable: true
+                });
+                infoWindow.open(map, marker);
+                activeInfoWindow = infoWindow;
+            });
+
+            markersOnMap.push(marker);
+        });
+    }
+
+    function renderStrataTimeline() {
+        const listContainer = document.getElementById('strata-list');
+        listContainer.innerHTML = '';
+
+        const filtered = userStrataStore.filter(item => {
+            const matchD = (selectedDong === 'ALL' || item.dong === selectedDong);
+            const matchDec = matchDecade(item.year, selectedDecadeFilter);
+            return matchD && matchDec;
+        });
+
+        if (filtered.length === 0) {
+            listContainer.innerHTML = `<div class="empty-state">해당 조건에 등록된 기록이 없습니다. <br>첫 번째 발견을 기록해보세요!</div>`;
+            return;
+        }
+
+        filtered.sort((a, b) => parseInt((b.year || '0').replace(/[^0-9]/g, ''), 10) - parseInt((a.year || '0').replace(/[^0-9]/g, ''), 10));
+
+        filtered.forEach(item => {
+            const card = document.createElement('div');
+            card.className = 'strata-card';
+
+            const commentsArr = item.comments || [];
+            let commentsHtml = '';
+            commentsArr.forEach(c => {
+                commentsHtml += `<div class="comment-item"><span>${c.name}</span>${c.text}</div>`;
+            });
+
+            card.innerHTML = `
+                <div class="strata-node"></div>
+                <div class="strata-header">
+                    <div class="strata-year"><i class="fa-solid fa-clock"></i> ${item.year}년</div>
+                    <div class="dong-tag" onclick="filterDong('${item.dong}')">${item.dong}</div>
+                </div>
+                <div class="author-row">
+                    <span class="strata-author"><i class="fa-solid fa-user-pen"></i> 도시기록가: ${item.author}</span>
+                </div>
+                <div class="strata-img-wrap">
+                    <img src="${item.imgUrl}" class="strata-img" alt="기록 사진" onclick="openModal('${item.imgUrl}')">
+                </div>
+                <div class="strata-desc"><b>${item.title}</b><br>${item.desc}</div>
+
+                <div class="comment-section">
+                    <div class="comment-list" id="comment-list-${item.id}">
+                        ${commentsHtml || '<div style="color:#6b7280;font-size:0.65rem;">아직 코멘트가 없습니다. 의견을 남겨보세요!</div>'}
+                    </div>
+                    <div class="comment-input-row">
+                        <input type="text" class="comment-input" id="c-name-${item.id}" placeholder="이름" style="width:50px;">
+                        <input type="text" class="comment-input" id="c-text-${item.id}" placeholder="코멘트 남기기..." style="flex:1;">
+                        <button class="comment-submit-btn" onclick="addComment('${item.id}')">등록</button>
+                    </div>
+                </div>
+
+                <div class="card-footer-row">
+                    <button class="like-btn" onclick="pressLike('${item.id}')">
+                        <i class="fa-solid fa-heart"></i> 공감 <span id="like-count-${item.id}">${item.likes || 0}</span>
+                    </button>
+                    <div class="card-actions">
+                        <button class="act-btn" onclick="openRoadviewAt(${item.lat}, ${item.lng})"><i class="fa-solid fa-street-view"></i> 거리뷰</button>
+                        <button class="act-btn del" onclick="deleteRecord('${item.id}')"><i class="fa-solid fa-trash"></i> 삭제</button>
+                    </div>
+                </div>
+            `;
+            listContainer.appendChild(card);
+        });
+    }
+
+    function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            const objectUrl = URL.createObjectURL(file);
+
+            img.onload = function() {
+                URL.revokeObjectURL(objectUrl);
+                try {
+                    const canvas = document.createElement('canvas');
+                    const MAX_W = 800;
+                    const MAX_H = 800;
+                    let w = img.width;
+                    let h = img.height;
+
+                    if (w > h) {
+                        if (w > MAX_W) { h *= MAX_W / w; w = MAX_W; }
+                    } else {
+                        if (h > MAX_H) { w *= MAX_H / h; h = MAX_H; }
+                    }
+
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL('image/jpeg', 0.6));
+                } catch (err) {
+                    reject(err);
+                }
+            };
+
+            img.onerror = function() {
+                URL.revokeObjectURL(objectUrl);
+                reject(new Error("이미지 디코딩 실패"));
+            };
+
+            img.src = objectUrl;
+        });
+    }
+
+    function detectDongFromCoords(lat, lng) {
+        return new Promise(resolve => {
+            geocoder.coord2RegionCode(lng, lat, function(result, status) {
+                let detectedDong = "철산동";
+                if (status === kakao.maps.services.Status.OK) {
+                    for (let i = 0; i < result.length; i++) {
+                        if (result[i].region_type === 'H' || result[i].region_type === 'B') {
+                            const name = result[i].address_name;
+                            if (name.includes('철산')) { detectedDong = '철산동'; break; }
+                            else if (name.includes('하안')) { detectedDong = '하안동'; break; }
+                            else if (name.includes('소하')) { detectedDong = '소하동'; break; }
+                            else if (name.includes('광명')) { detectedDong = '광명동'; break; }
+                            else if (name.includes('일직')) { detectedDong = '일직동'; break; }
+                            else if (name.includes('학온')) { detectedDong = '학온동'; break; }
+                            else if (name.includes('옥길')) { detectedDong = '옥길동'; break; }
+                        }
+                    }
+                }
+                resolve(detectedDong);
+            });
+        });
+    }
+
+    async function handlePhotoSeedUpload(event) {
+        const files = Array.from(event.target.files || []);
+        event.target.value = '';
+        if (files.length === 0) return;
+
+        showLoading("사진 메타데이터 및 이미지 준비 중...");
+        uploadQueue = [];
+        currentUploadIndex = 0;
+        editingRecordId = null;
+
+        for (const file of files) {
+            let lat = null, lng = null, year = "2026", dong = null;
+
+            try {
+                if (typeof exifr !== 'undefined') {
+                    const gps = await exifr.gps(file).catch(() => null);
+                    if (gps && typeof gps.latitude === 'number' && typeof gps.longitude === 'number') {
+                        lat = gps.latitude;
+                        lng = gps.longitude;
+                        dong = await detectDongFromCoords(lat, lng);
+                    }
+                    const exifData = await exifr.parse(file, ['DateTimeOriginal', 'CreateDate']).catch(() => null);
+                    const dt = exifData && (exifData.DateTimeOriginal || exifData.CreateDate);
+                    if (dt) {
+                        const y = new Date(dt).getFullYear();
+                        if (!isNaN(y) && y >= 1900 && y <= 2100) year = String(y);
+                    }
+                }
+            } catch (e) {
+                console.log("EXIF 파싱 건너뜀:", e);
+            }
+
+            try {
+                const imgUrl = await compressImageFile(file);
+                uploadQueue.push({
+                    imgUrl,
+                    lat,
+                    lng,
+                    year,
+                    dong,
+                    title: file.name.replace(/\.[^/.]+$/, "")
+                });
+            } catch (err) {
+                console.warn("파일 처리 실패:", file.name, err);
+            }
+        }
+
+        hideLoading();
+
+        if (uploadQueue.length === 0) {
+            alert("선택한 사진 파일을 읽을 수 없습니다.");
+            return;
+        }
+
+        processUploadQueueItem();
+    }
+
+    function processUploadQueueItem() {
+        if (currentUploadIndex >= uploadQueue.length) {
+            uploadQueue = [];
+            currentUploadIndex = 0;
+            return;
+        }
+
+        const item = uploadQueue[currentUploadIndex];
+
+        // GPS 좌표가 없으면 지도 중앙 핀으로 위치 지정
+        if (item.lat === null || item.lng === null) {
+            isManualLocationSelecting = true;
+            document.getElementById('center-pin-container').style.display = 'flex';
+            document.getElementById('location-pick-banner').style.display = 'flex';
+            return;
+        }
+
+        openUploadModalForCurrentItem();
+    }
+
+    async function confirmManualLocation() {
+        if (!isManualLocationSelecting || currentUploadIndex >= uploadQueue.length) return;
+        const center = map.getCenter();
+        const lat = center.getLat();
+        const lng = center.getLng();
+
+        isManualLocationSelecting = false;
+        document.getElementById('center-pin-container').style.display = 'none';
+        document.getElementById('location-pick-banner').style.display = 'none';
+
+        showLoading("지역 확인 중...");
+        const dong = await detectDongFromCoords(lat, lng);
+        hideLoading();
+
+        uploadQueue[currentUploadIndex].lat = lat;
+        uploadQueue[currentUploadIndex].lng = lng;
+        uploadQueue[currentUploadIndex].dong = dong;
+
+        openUploadModalForCurrentItem();
+    }
+
+    function openUploadModalForCurrentItem() {
+        const item = uploadQueue[currentUploadIndex];
+        document.getElementById('modal-heading-text').innerText =
+            `✨ 기록 등록 (${currentUploadIndex + 1} / ${uploadQueue.length})`;
+        document.getElementById('modal-preview-img').src = item.imgUrl;
+        document.getElementById('input-title').value = item.title || '';
+        document.getElementById('input-year').value = item.year || '2026';
+        document.getElementById('input-dong').value = item.dong || '철산동';
+        document.getElementById('input-password').value = '';
+        document.getElementById('input-desc').value = '';
+        document.getElementById('upload-modal').style.display = 'flex';
+    }
+
+    function skipCurrentPhoto() {
+        document.getElementById('upload-modal').style.display = 'none';
+        currentUploadIndex++;
+        processUploadQueueItem();
+    }
+
+    function submitCurrentPhoto() {
+        const item = uploadQueue[currentUploadIndex];
+        const title = document.getElementById('input-title').value.trim();
+        const year = document.getElementById('input-year').value.trim() || '2026';
+        const dong = document.getElementById('input-dong').value;
+        const author = document.getElementById('input-author').value.trim() || '도시기록가';
+        const password = document.getElementById('input-password').value.trim();
+        const desc = document.getElementById('input-desc').value.trim();
+
+        if (!title) {
+            alert("기록 제목을 입력해주세요.");
+            return;
+        }
+
+        const dataObj = {
+            title,
+            desc,
+            year,
+            dong,
+            author,
+            password,
+            imgUrl: item.imgUrl,
+            lat: item.lat,
+            lng: item.lng,
+            likes: 0,
+            comments: [],
+            createdAt: Date.now()
+        };
+
+        document.getElementById('upload-modal').style.display = 'none';
+        showLoading("클라우드에 저장 중...");
+
+        const newId = 'record_' + Date.now() + '_' + currentUploadIndex;
+        db.collection("strata_records").doc(newId).set(dataObj)
+            .then(() => {
+                hideLoading();
+                currentUploadIndex++;
+                processUploadQueueItem();
+            })
+            .catch(err => {
+                hideLoading();
+                alert("저장 중 오류 발생: " + err.message);
+            });
+    }
+
+    function pressLike(id) {
+        const docRef = db.collection("strata_records").doc(id);
+        db.runTransaction(transaction => {
+            return transaction.get(docRef).then(doc => {
+                if (!doc.exists) throw "문서가 존재하지 않습니다.";
+                const newLikes = (doc.data().likes || 0) + 1;
+                transaction.update(docRef, { likes: newLikes });
+                return newLikes;
+            });
+        }).then(newLikes => {
+            const span = document.getElementById(`like-count-${id}`);
+            if (span) span.innerText = newLikes;
+        }).catch(err => console.log(err));
+    }
+
+    function addComment(id) {
+        const nameInput = document.getElementById(`c-name-${id}`);
+        const textInput = document.getElementById(`c-text-${id}`);
+        const name = nameInput.value.trim();
+        const text = textInput.value.trim();
+
+        if (!name || !text) {
+            alert("이름과 코멘트 내용을 모두 입력해주세요.");
+            return;
+        }
+
+        const docRef = db.collection("strata_records").doc(id);
+        db.runTransaction(transaction => {
+            return transaction.get(docRef).then(doc => {
+                if (!doc.exists) throw "문서가 없습니다.";
+                const comments = doc.data().comments || [];
+                comments.push({ name, text });
+                transaction.update(docRef, { comments });
+                return comments;
+            });
+        }).then(() => {
+            nameInput.value = '';
+            textInput.value = '';
+        }).catch(err => alert("코멘트 저장 실패: " + err));
+    }
+
+    function deleteRecord(id) {
+        const pw = prompt("삭제를 위한 비밀번호를 입력해주세요:");
+        if (!pw) return;
+
+        const target = userStrataStore.find(x => x.id === id);
+        if (!target) return;
+
+        if (target.password && target.password !== pw) {
+            alert("비밀번호가 일치하지 않습니다.");
+            return;
+        }
+
+        showLoading("기록을 삭제하는 중...");
+        db.collection("strata_records").doc(id).delete()
+            .then(() => {
+                hideLoading();
+                alert("기록이 삭제되었습니다.");
+            })
+            .catch(err => {
+                hideLoading();
+                alert("삭제 실패: " + err.message);
+            });
+    }
+
+    /* 이미지 확대/축소 및 드래그 이동 상태 변수 */
+    let currentScale = 1;
+    let isDragging = false;
+    let startX = 0, startY = 0;
+    let translateX = 0, translateY = 0;
+
+    function openModal(imgUrl) {
+        const modal = document.getElementById('img-modal');
+        const img = document.getElementById('modal-img');
+        img.src = imgUrl;
+        resetZoom();
+        modal.style.display = 'block';
+    }
+
+    function closeModal() {
+        document.getElementById('img-modal').style.display = 'none';
+    }
+
+    function zoomIn() {
+        currentScale = Math.min(currentScale + 0.5, 5);
+        updateImageTransform();
+    }
+
+    function zoomOut() {
+        currentScale = Math.max(currentScale - 0.5, 1);
+        if (currentScale === 1) { translateX = 0; translateY = 0; }
+        updateImageTransform();
+    }
+
+    function resetZoom() {
+        currentScale = 1;
+        translateX = 0;
+        translateY = 0;
+        updateImageTransform();
+    }
+
+    function updateImageTransform() {
+        const img = document.getElementById('modal-img');
+        img.style.transform = `translate(${translateX}px, ${translateY}px) scale(${currentScale})`;
+    }
+
+    function initModalZoomEvents() {
+        const viewport = document.getElementById('modal-viewport');
+
+        viewport.addEventListener('wheel', function(e) {
+            e.preventDefault();
+            if (e.deltaY < 0) {
+                currentScale = Math.min(currentScale + 0.3, 5);
+            } else {
+                currentScale = Math.max(currentScale - 0.3, 1);
+                if (currentScale === 1) { translateX = 0; translateY = 0; }
+            }
+            updateImageTransform();
+        }, { passive: false });
+
+        viewport.addEventListener('mousedown', function(e) {
+            isDragging = true;
+            startX = e.clientX - translateX;
+            startY = e.clientY - translateY;
+            viewport.style.cursor = 'grabbing';
+        });
+
+        window.addEventListener('mousemove', function(e) {
+            if (!isDragging) return;
+            translateX = e.clientX - startX;
+            translateY = e.clientY - startY;
+            updateImageTransform();
+        });
+
+        window.addEventListener('mouseup', function() {
+            isDragging = false;
+            viewport.style.cursor = 'grab';
+        });
+
+        viewport.addEventListener('touchstart', function(e) {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                startX = e.touches[0].clientX - translateX;
+                startY = e.touches[0].clientY - translateY;
+            }
+        });
+
+        window.addEventListener('touchmove', function(e) {
+            if (!isDragging || e.touches.length !== 1) return;
+            translateX = e.touches[0].clientX - startX;
+            translateY = e.touches[0].clientY - startY;
+            updateImageTransform();
+        });
+
+        window.addEventListener('touchend', function() {
+            isDragging = false;
+        });
+    }
+</script>
+
+</body>
+</html>
