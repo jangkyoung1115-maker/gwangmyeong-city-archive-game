@@ -29,7 +29,6 @@
             box-shadow: 0 16px 50px rgba(0,0,0,0.85); backdrop-filter: blur(12px);
             position: relative; min-height: 300px; display: flex; flex-direction: column; justify-content: space-between;
         }
-        
         .intro-skip-btn {
             position: absolute; top: 16px; right: 20px; background: none; border: none;
             color: #9ca3af; font-size: 0.75rem; font-weight: 700; cursor: pointer;
@@ -129,8 +128,8 @@
             padding: 4px 0;
         }
         input[type=range].vertical-range {
-            writing-mode: bt-lr; 
-            -webkit-appearance: slider-vertical; 
+            writing-mode: bt-lr;
+            -webkit-appearance: slider-vertical;
             width: 14px; height: 100%; max-height: 220px;
             accent-color: #f59e0b; cursor: pointer; background: transparent;
         }
@@ -149,7 +148,7 @@
             -webkit-overflow-scrolling: touch; scrollbar-width: none; flex-shrink: 0;
         }
         .category-filter::-webkit-scrollbar { display: none; }
-        
+
         .cat-btn {
             background: #1c212b; border: 1px solid #374151; color: #d1d5db;
             padding: 4px 10px; border-radius: 14px; font-size: 0.72rem; font-weight: 700;
@@ -181,7 +180,7 @@
 
         .strata-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
         .strata-year { font-size: 0.82rem; font-weight: 800; color: #60a5fa; display: flex; align-items: center; gap: 4px; }
-        
+
         .dong-tag {
             font-size: 0.65rem; padding: 2px 6px; border-radius: 6px; font-weight: 700;
             background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);
@@ -307,7 +306,7 @@
     <div id="view-section">
         <div id="map"></div>
         <div id="roadview"></div>
-        
+
         <button id="roadview-close-btn" onclick="closeRoadviewMode()" title="지도로 돌아가기">
             &times;
         </button>
@@ -372,6 +371,8 @@
 <script type="text/javascript" src="//dapi.kakao.com/v2/maps/sdk.js?appkey=Bd83a6ca29e1fbf4fa5da49d88125054&libraries=services"></script>
 
 <script>
+    const ADMIN_DELETE_PASSCODE = "0982";
+
     const firebaseConfig = {
         apiKey: "AIzaSyBT3XitKnS9ALq19w_gnse0U9VDSaVw9WM",
         authDomain: "time-archive-gwangmyeong-city.firebaseapp.com",
@@ -394,6 +395,7 @@
 
     let userStrataStore = [];
     let pendingImageBase64 = null;
+    let pickedCoords = null;
 
     let currentIntroScene = 1;
     const totalIntroScenes = 3;
@@ -505,7 +507,7 @@
                 document.getElementById('map').style.display = 'none';
                 document.getElementById('roadview').style.display = 'block';
                 document.getElementById('roadview-close-btn').style.display = 'flex';
-                
+
                 roadview.setPanoId(panoId, targetPos);
                 roadview.relayout();
             } else {
@@ -517,7 +519,7 @@
     function closeRoadviewMode() {
         document.getElementById('roadview').style.display = 'none';
         document.getElementById('roadview-close-btn').style.display = 'none';
-        
+
         document.getElementById('map').style.display = 'block';
         map.relayout();
     }
@@ -557,7 +559,7 @@
 
         const targetPos = DONG_COORDS[dong] || DONG_COORDS['ALL'];
         const moveLatLng = new kakao.maps.LatLng(targetPos.lat, targetPos.lng);
-        
+
         map.panTo(moveLatLng);
         map.setLevel(targetPos.level);
         currentLatLng = moveLatLng;
@@ -645,7 +647,7 @@
             return;
         }
 
-        filtered.sort((a, b) => parseInt((b.year||'0').replace(/[^0-9]/g,'')) - parseInt((a.year||'0').replace(/[^0-9]/g,'')));
+        filtered.sort((a, b) => parseInt((b.year || '0').replace(/[^0-9]/g, ''), 10) - parseInt((a.year || '0').replace(/[^0-9]/g, ''), 10));
 
         filtered.forEach(item => {
             const card = document.createElement('div');
@@ -653,7 +655,7 @@
 
             const commentsArr = item.comments || [];
             let commentsHtml = '';
-            commentsArr.forEach((c) => {
+            commentsArr.forEach(c => {
                 commentsHtml += `<div class="comment-item"><span>${c.name}</span>${c.text}</div>`;
             });
 
@@ -670,7 +672,7 @@
                     <img src="${item.imgUrl}" class="strata-img" alt="기록 사진" onclick="openModal('${item.imgUrl}')">
                 </div>
                 <div class="strata-desc"><b>${item.title}</b><br>${item.desc}</div>
-                
+
                 <div class="comment-section">
                     <div class="comment-list" id="comment-list-${item.id}">
                         ${commentsHtml || '<div style="color:#6b7280;font-size:0.65rem;">아직 코멘트가 없습니다. 의견을 남겨보세요!</div>'}
@@ -696,60 +698,87 @@
         });
     }
 
-    /* 🔥 부연 설명 없이 알림 없이 즉시 지도 핀 지정 모드로 전환 */
-    function handlePhotoSeedUpload(event) {
-        const file = event.target.files[0];
+    function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            const objectUrl = URL.createObjectURL(file);
+
+            img.onload = function() {
+                URL.revokeObjectURL(objectUrl);
+                try {
+                    const canvas = document.createElement('canvas');
+                    const MAX_W = 800;
+                    const MAX_H = 800;
+                    let w = img.width;
+                    let h = img.height;
+
+                    if (w > h) {
+                        if (w > MAX_W) { h *= MAX_W / w; w = MAX_W; }
+                    } else {
+                        if (h > MAX_H) { w *= MAX_H / h; h = MAX_H; }
+                    }
+
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL('image/jpeg', 0.6));
+                } catch (err) {
+                    reject(err);
+                }
+            };
+
+            img.onerror = function() {
+                URL.revokeObjectURL(objectUrl);
+                reject(new Error("이미지 디코딩 실패"));
+            };
+
+            img.src = objectUrl;
+        });
+    }
+
+    function detectDongFromCoords(lat, lng) {
+        return new Promise(resolve => {
+            geocoder.coord2RegionCode(lng, lat, function(result, status) {
+                let detectedDong = "철산동";
+                if (status === kakao.maps.services.Status.OK) {
+                    for (let i = 0; i < result.length; i++) {
+                        if (result[i].region_type === 'H' || result[i].region_type === 'B') {
+                            const name = result[i].address_name;
+                            if (name.includes('철산')) { detectedDong = '철산동'; break; }
+                            else if (name.includes('하안')) { detectedDong = '하안동'; break; }
+                            else if (name.includes('소하')) { detectedDong = '소하동'; break; }
+                            else if (name.includes('광명')) { detectedDong = '광명동'; break; }
+                            else if (name.includes('일직')) { detectedDong = '일직동'; break; }
+                            else if (name.includes('학온')) { detectedDong = '학온동'; break; }
+                            else if (name.includes('옥길')) { detectedDong = '옥길동'; break; }
+                        }
+                    }
+                }
+                resolve(detectedDong);
+            });
+        });
+    }
+
+    async function handlePhotoSeedUpload(event) {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = '';
         if (!file) return;
 
         showLoading("사진 준비 중...");
-
-        const img = new Image();
-        const objectUrl = URL.createObjectURL(file);
-
-        img.onload = function() {
-            URL.revokeObjectURL(objectUrl);
-            try {
-                const canvas = document.createElement('canvas');
-                const MAX_W = 800;
-                const MAX_H = 800;
-                let w = img.width;
-                let h = img.height;
-
-                if (w > h) {
-                    if (w > MAX_W) { h *= MAX_W / w; w = MAX_W; }
-                } else {
-                    if (h > MAX_H) { w *= MAX_H / h; h = MAX_H; }
-                }
-
-                canvas.width = w;
-                canvas.height = h;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, w, h);
-
-                pendingImageBase64 = canvas.toDataURL('image/jpeg', 0.6);
-                hideLoading();
-
-                // 곧바로 지도 중앙 핀과 지정 버튼 표시
-                document.getElementById('center-pin-container').style.display = 'flex';
-                document.getElementById('location-pick-banner').style.display = 'flex';
-
-            } catch (err) {
-                hideLoading();
-                alert("이미지 처리 중 오류가 발생했습니다.");
-            }
-        };
-
-        img.onerror = function() {
-            URL.revokeObjectURL(objectUrl);
+        try {
+            pendingImageBase64 = await compressImageFile(file);
+            pickedCoords = null;
+            document.getElementById('center-pin-container').style.display = 'flex';
+            document.getElementById('location-pick-banner').style.display = 'flex';
+        } catch (err) {
+            alert("사진을 불러오는 중 오류가 발생했습니다.");
+        } finally {
             hideLoading();
-            alert("선택하신 사진 형식을 읽을 수 없습니다. 일반 JPG/PNG 사진으로 다시 시도해주세요.");
-        };
-
-        img.src = objectUrl;
-        event.target.value = '';
+        }
     }
 
-    function confirmCenterLocation() {
+    async function confirmCenterLocation() {
         const center = map.getCenter();
         const lat = center.getLat();
         const lng = center.getLng();
@@ -757,75 +786,47 @@
         document.getElementById('center-pin-container').style.display = 'none';
         document.getElementById('location-pick-banner').style.display = 'none';
 
-        autoDetectDongAndSave(pendingImageBase64, lat, lng);
-        pendingImageBase64 = null;
-    }
+        showLoading("지역 확인 중...");
+        const dong = await detectDongFromCoords(lat, lng);
+        hideLoading();
 
-    function autoDetectDongAndSave(imgUrl, lat, lng) {
-        showLoading("지역 분석 중...");
+        pickedCoords = { lat, lng };
 
-        geocoder.coord2RegionCode(lng, lat, function(result, status) {
-            let detectedDong = "철산동";
-            if (status === kakao.maps.services.Status.OK) {
-                for (let i = 0; i < result.length; i++) {
-                    if (result[i].region_type === 'H' || result[i].region_type === 'B') {
-                        const name = result[i].address_name;
-                        if (name.includes('철산')) { detectedDong = '철산동'; break; }
-                        else if (name.includes('하안')) { detectedDong = '하안동'; break; }
-                        else if (name.includes('소하')) { detectedDong = '소하동'; break; }
-                        else if (name.includes('광명')) { detectedDong = '광명동'; break; }
-                        else if (name.includes('일직')) { detectedDong = '일직동'; break; }
-                        else if (name.includes('학온')) { detectedDong = '학온동'; break; }
-                        else if (name.includes('옥길')) { detectedDong = '옥길동'; break; }
-                    }
-                }
-            }
-            hideLoading();
-            promptUserUploadMetadata(imgUrl, lat, lng, detectedDong);
-        });
-    }
+        const title = prompt("기록 제목을 입력하세요:");
+        if (!title || !title.trim()) return;
 
-    function promptUserUploadMetadata(imgUrl, lat, lng, detectedDong) {
-        const title = prompt("기록 사진의 제목을 입력해주세요:", "");
-        if (!title) return;
+        const year = prompt("추정 연도를 입력하세요 (예: 1985):", "1985") || "2026";
+        const author = prompt("작성자 이름을 입력하세요:", "도시기록가") || "도시기록가";
+        const password = prompt("수정/삭제용 비밀번호를 입력하세요:", "1234") || "";
+        const desc = prompt("설명 및 기억을 입력하세요:") || "";
 
-        const desc = prompt("발견한 내용이나 메모를 남겨주세요:", "");
-        const year = prompt("촬영된 연도를 입력해주세요 (예: 1985, 2026):", "2026");
-        if (!year) return;
-        
-        const author = prompt("도시기록가명을 입력해주세요:", "");
-        if (!author) return;
-
-        const password = prompt("기록 관리를 위한 비밀번호(4자리)를 입력해주세요:", "");
-        if (!password) return;
-
-        const dataObj = {
-            title, desc, year, author, password,
-            dong: detectedDong || '철산동',
-            imgUrl,
-            lat,
-            lng,
+        const newRecord = {
+            title: title.trim(),
+            desc: desc.trim(),
+            year: year.trim(),
+            dong,
+            author: author.trim(),
+            password: password.trim(),
+            imgUrl: pendingImageBase64,
+            lat: pickedCoords.lat,
+            lng: pickedCoords.lng,
             likes: 0,
             comments: [],
             createdAt: Date.now()
         };
 
-        saveRecordToFirestore(dataObj);
-    }
+        pendingImageBase64 = null;
+        pickedCoords = null;
+        showLoading("클라우드에 저장 중...");
 
-    function saveRecordToFirestore(dataObj) {
-        showLoading("기록을 클라우드에 저장하는 중...");
-
-        const newId = 'record_' + Date.now();
-        db.collection("strata_records").doc(newId).set(dataObj)
+        const docId = 'record_' + Date.now();
+        db.collection("strata_records").doc(docId).set(newRecord)
             .then(() => {
                 hideLoading();
-                alert(`[${dataObj.dong}] 지역에 기록이 성공적으로 등록되었습니다!`);
-                filterDong(dataObj.dong);
             })
             .catch(err => {
                 hideLoading();
-                alert("저장 중 오류 발생: " + err.message);
+                alert("저장 실패: " + err.message);
             });
     }
 
@@ -877,7 +878,8 @@
         const target = userStrataStore.find(x => x.id === id);
         if (!target) return;
 
-        if (target.password && target.password !== pw) {
+        const isAdminDelete = (pw === ADMIN_DELETE_PASSCODE);
+        if (!isAdminDelete && target.password && target.password !== pw) {
             alert("비밀번호가 일치하지 않습니다.");
             return;
         }
@@ -937,7 +939,6 @@
 
     function initModalZoomEvents() {
         const viewport = document.getElementById('modal-viewport');
-        const img = document.getElementById('modal-img');
 
         viewport.addEventListener('wheel', function(e) {
             e.preventDefault();
